@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>CuongTocBet - Tài Xỉu 3D</title>
+<style>
+body{margin:0;font-family:Arial,sans-serif;background:radial-gradient(circle at top,#222 0%,#111 100%);color:#fff;text-align:center;}
+.overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.9);display:flex;flex-direction:column;justify-content:center;align-items:center;z-index:999;}
+.overlay input{padding:10px;border-radius:5px;border:none;}
+.overlay button{margin-top:10px;padding:10px 20px;border:none;border-radius:5px;background:#e91e63;color:#fff;cursor:pointer;}
+#topbar{padding:10px;background:#0008;font-size:18px;position:relative;}
+#controls{margin:15px;}
+.chip-btn{margin:5px;padding:10px 15px;border:none;border-radius:50%;background:#ffeb3b;color:#000;font-weight:bold;cursor:pointer;}
+.betting-area{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:20px;}
+.bet-cell{background:rgba(255,255,255,0.08);border-radius:10px;padding:10px;cursor:pointer;position:relative;transition:0.3s;}
+.bet-cell:hover{background:rgba(255,255,255,0.2);}
+.bet-total{position:absolute;top:5px;right:5px;background:rgba(255,255,255,0.2);padding:2px 6px;border-radius:8px;font-size:12px;display:none;}
+#dice-area{display:flex;justify-content:center;gap:40px;margin:20px;position:relative; z-index:999;}
+.cube{position:relative;width:100px;height:100px;background:#fff;border:2px solid #333;display:flex;justify-content:center;align-items:center;border-radius:10px;}
+.pip-grid{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);width:80%;height:80%;}
+.pip{width:18px;height:18px;background:#000;border-radius:50%;justify-self:center;align-self:center;}
+#history{max-height:200px;overflow:auto;background:rgba(255,255,255,0.08);margin:20px;padding:10px;border-radius:10px;text-align:left;}
+#countdown{font-size:22px;font-weight:bold;margin-top:10px;}
+
+/* ===== Lịch sử kết quả góc phải ===== */
+#resultHistory{
+  position:absolute;
+  top:10px;
+  right:10px;
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+  width:120px;
+}
+.hist-dot{
+  width:15px;
+  height:15px;
+  border-radius:50%;
+  opacity:0;
+  animation: fadeIn 0.5s forwards;
+}
+@keyframes fadeIn{
+  from{opacity:0;}
+  to{opacity:1;}
+}
+.hist-dot.tai{background:red;}
+.hist-dot.xiu{background:blue;}
+</style>
+</head>
+<body>
+<div class="overlay" id="overlay">
+  <h2>Chào mừng đến CuongTocBet 🎲</h2>
+  <input type="text" id="playerNameInput" placeholder="Nhập tên hiển thị">
+  <button onclick="startGame()">Bắt đầu</button>
+</div>
+
+<div id="topbar">
+  Người chơi: <span id="playerName"></span> |
+  Số dư: <span id="balance">10000</span> |
+  Ván: <span id="roundLabel">#1</span>
+  <div id="countdown"></div>
+  <!-- Lịch sử kết quả góc phải -->
+  <div id="resultHistory"></div>
+</div>
+
+<div id="dice-area">
+  <div class="cube" id="cube1"></div>
+  <div class="cube" id="cube2"></div>
+  <div class="cube" id="cube3"></div>
+</div>
+
+<div id="controls">
+  <button class="chip-btn" onclick="selectChip(100)">100</button>
+  <button class="chip-btn" onclick="selectChip(500)">500</button>
+  <button class="chip-btn" onclick="selectChip(1000)">1000</button>
+  <button class="chip-btn" onclick="selectChip(5000)">5000</button>
+  <button class="chip-btn" onclick="allIn()">ALL IN</button>
+</div>
+
+<div class="betting-area" id="bettingArea"></div>
+
+<h3>Lịch sử giao dịch</h3>
+<div id="history"></div>
+
+<audio id="s_shake" src="https://actions.google.com/sounds/v1/foley/metal_clang.ogg"></audio>
+<audio id="s_win" src="https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg"></audio>
+<audio id="s_lose" src="https://actions.google.com/sounds/v1/cartoon/boing.ogg"></audio>
+
+<script>
+let balance=10000,currentChip=100,playerName="",bets={},round=1,timer=null,spinning=false;
+const odds={"Tài":2,"Xỉu":2,"Chẵn":2,"Lẻ":2,4:51,5:19,6:15,7:13,8:9,9:7,10:7,11:7,12:7,13:9,14:13,15:15,16:19,17:51};
+function $(id){return document.getElementById(id);}
+function startGame(){
+  const name=$("playerNameInput").value.trim();
+  if(!name) return alert("Vui lòng nhập tên!");
+  playerName=name; $("playerName").innerText=name;
+  $("overlay").style.display="none";
+  createBoard(); createCube($("cube1")); createCube($("cube2")); createCube($("cube3"));
+  startCountdown();
+}
+function selectChip(v){currentChip=v;}
+function allIn(){currentChip=balance;}
+function createBoard(){
+  const list=["Tài","Xỉu","Chẵn","Lẻ",4,5,6,7,8,9,10,11,12,13,14,15,16,17];
+  const area=$("bettingArea");
+  list.forEach(item=>{
+    const cell=document.createElement("div");
+    cell.className="bet-cell";cell.id="bet-"+item;
+    cell.innerHTML=`${item}<br><small>1:${odds[item]-1}</small>`;
+    const total=document.createElement("div");
+    total.className="bet-total"; total.id="total-"+item;
+    cell.appendChild(total);
+    cell.onclick=()=>placeBet(item);
+    area.appendChild(cell);
+  });
+}
+function placeBet(item){
+  if(balance<currentChip||currentChip<=0)return alert("Không đủ tiền!");
+  if(["Tài","Xỉu"].includes(item)){delete bets["Tài"];delete bets["Xỉu"];}
+  if(["Chẵn","Lẻ"].includes(item)){delete bets["Chẵn"];delete bets["Lẻ"];}
+  balance-=currentChip;$("balance").innerText=balance;
+  bets[item]=(bets[item]||0)+currentChip;
+  const t=$("total-"+item); t.style.display="block"; t.innerText="Tổng: "+bets[item];
+}
+function createCube(el){ el.innerHTML=pipHTML(1); }
+function pipHTML(n){
+  const layout={1:[5],2:[1,9],3:[1,5,9],4:[1,3,7,9],5:[1,3,5,7,9],6:[1,3,4,6,7,9]};
+  let html='<div class="pip-grid">';
+  for(let i=1;i<=9;i++) html+=layout[n].includes(i)?'<div class="pip"></div>':'<div></div>';
+  html+='</div>';
+  return html;
+}
+function triple(dice){return dice[0]==dice[1]&&dice[1]==dice[2];}
+
+// ==== QUAY XÚC XẮC (random rồi dừng) ====
+function startSpin(){
+  if(spinning) return;
+  spinning=true;
+  $("s_shake").play();
+
+  const finalVals = [randDice(), randDice(), randDice()];
+  const cubeEls = [$("cube1"), $("cube2"), $("cube3")];
+
+  let step=0, maxStep=15;
+  const interval=setInterval(()=>{
+    cubeEls.forEach(el=>{
+      el.innerHTML = pipHTML(randDice());
+    });
+    step++;
+    if(step>=maxStep){
+      clearInterval(interval);
+      cubeEls.forEach((el,i)=>{
+        el.innerHTML = pipHTML(finalVals[i]);
+      });
+      setTimeout(()=>endRound(finalVals),500);
+    }
+  },100);
+}
+function randDice(){ return Math.floor(Math.random()*6)+1; }
+
+function endRound(vals){
+  const sum=vals[0]+vals[1]+vals[2];
+  const div=document.createElement("div");div.textContent=`KQ: ${vals.join("+")} = ${sum}`;
+  $("history").prepend(div);
+
+  // === Thêm chấm màu vào góc phải với fade-in ===
+  const result = (sum>=11 && sum<=17 && !triple(vals)) ? "Tài" :
+                 (sum>=4 && sum<=10 && !triple(vals)) ? "Xỉu" : "";
+  if(result){
+    const hist=$("resultHistory");
+    const dot=document.createElement("div");
+    dot.className="hist-dot "+(result==="Tài"?"tai":"xiu");
+    hist.prepend(dot);
+    if(hist.children.length>30) hist.removeChild(hist.lastChild);
+  }
+
+  settle(sum,vals);
+  round++; $("roundLabel").innerText="#"+round;
+  bets={}; document.querySelectorAll(".bet-total").forEach(e=>{e.style.display="none";});
+  spinning=false; startCountdown();
+}
+
+function settle(sum,dice){
+  let anyWin=false;
+  for(const k in bets){
+    let win=false;
+    if(k==="Tài" && sum>=11 && sum<=17 && !triple(dice)) win=true;
+    if(k==="Xỉu" && sum>=4 && sum<=10 && !triple(dice)) win=true;
+    if(k==="Chẵn" && sum%2===0 && !triple(dice)) win=true;
+    if(k==="Lẻ" && sum%2===1 && !triple(dice)) win=true;
+    if(!isNaN(k) && Number(k)===sum) win=true;
+    if(win){
+      let payout = bets[k]*odds[k]; balance+=payout; anyWin=true;
+    }
+  }
+  $("balance").innerText=balance;
+  if(anyWin) $("s_win").play(); else $("s_lose").play();
+}
+
+function startCountdown(){
+  let cd=10;$("countdown").innerText=cd;clearInterval(timer);
+  timer=setInterval(()=>{
+    cd--; $("countdown").innerText=cd;
+    if(cd<=0){clearInterval(timer); startSpin();}
+  },1000);
+}
+</script>
+</body>
+</html>
